@@ -1,8 +1,8 @@
 {
   "name": "floatplane-tizen",
   "appName": "Floatplane",
-  "version": "1.4.0",
-  "description": "Floatplane auf Samsung Tizen TVs via TizenBrew: Fokus als eigenes Overlay-Rechteck (unabhaengig von overflow/border-radius), Player-Flaeche als Ziel, Leiste mit Play/Pause, Spulen, Vollbild, Qualitaet; D-Pad-Navigation.",
+  "version": "2.0.0",
+  "description": "Floatplane auf Samsung Tizen TVs via TizenBrew, Leanback: Fokusring innen (wird nicht abgeschnitten), Vignette, Titel-Banner, Player-Flaeche als Ziel, Leiste mit Play/Pause, Spulen, Vollbild, Qualitaet; D-Pad-Navigation.",
   "packageType": "mods",
   "websiteURL": "https://www.floatplane.com/",
   "main": "main.js",
