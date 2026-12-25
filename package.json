@@ -6,7 +6,6 @@
   "packageType": "mods",
   "websiteURL": "https://www.floatplane.com/",
   "main": "main.js",
-  "evaluateScriptOnDocumentStart": true,
   "keys": [
     "MediaPlayPause",
     "MediaPlay",
