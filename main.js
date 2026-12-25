@@ -246,8 +246,12 @@
       if (!dup) out.push(t);
     }
 
-    var pr = playerRegion();
-    if (pr) out.unshift({ hit: null, card: null, isPlayer: true, region: pr });
+    // Nur ein echtes grosses <video> ist ein Player-Ziel. Poster-Kaesten
+    // werden schon als normale Karten erfasst, ein zusaetzliches Overlay-Ziel
+    // hat vorher die ganze Navigation blockiert (oranger Balken links).
+    if (bigVideo()) {
+      out.unshift({ hit: null, card: null, isPlayer: true });
+    }
 
     cache = out;
     return out;
@@ -279,7 +283,10 @@
   }
 
   function drawCursor() {
-    if (barVisible) { cursorEl.className = 'off'; vig.className = ''; cap.className = ''; return; }
+    var fsOn = document.documentElement.classList.contains('fp-tv-fson');
+    if (barVisible || videoPlaying() || fsOn) {
+      cursorEl.className = 'off'; vig.className = ''; cap.className = ''; return;
+    }
     var r = active ? targetRect(active) : null;
     if (!r || r.width < 4) { cursorEl.className = 'off'; vig.className = ''; cap.className = ''; return; }
     cursorEl.className = active.isPlayer ? 'player' : '';
