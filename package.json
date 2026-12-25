@@ -1,7 +1,7 @@
 {
   "name": "floatplane-tizen",
   "appName": "Floatplane",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "Wrapper that shows floatplane.com with its own CSS for TV remotes.",
   "packageType": "mods",
   "websiteURL": "https://www.floatplane.com/",
