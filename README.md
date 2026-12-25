@@ -17,8 +17,8 @@ Floatplane-Webseite in TizenBrew (Samsung-Tizen-TVs) mit Fernbedienungstauglichk
 1. TizenBrew muss installiert sein (Developermode, siehe TizenBrew-Doku).
 2. TizenBrew öffnen, **Add GitHub module** wählen und nur `Herfen/floatplane-tizen`
    eintippen. **Wichtig: `gh/` nicht mit eintippen**, das setzt TizenBrew selbst davor.
-3. Wer eine feste Version will (JsDelivr cached den Branch manchmal alt):
-   `Herfen/floatplane-tizen@v2.0.0`
+3. Wer eine feste Version will (die alten Versionen bleiben manchmal im Cache hängen):
+   `Herfen/floatplane-tizen@v2.0.1`
 4. Modul starten → Floatplane-Webseite lädt, Login einmal auf der TV durchführen.
 
 ## Modul lokal in TizenBrew nutzen
