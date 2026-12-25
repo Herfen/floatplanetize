@@ -561,17 +561,60 @@
   }
 
   function cycleQuality() {
-    if (!pickHighestQuality()) {
-      var gear = findGearButton();
-      if (gear) {
-        gear.click();
-        showToast('Qualitaet ...');
-        setTimeout(function () { if (!pickHighestQuality()) showToast('Keine Qualitaets-Optionen gefunden'); }, 900);
-      } else {
-        showToast('Kein Qualitaets-Menue gefunden');
+    // Floatplane-Player: Zahnrad "Playback Settings" -> "Quality" -> oberste Stufe
+    var gear = [...document.querySelectorAll('button,[role="button"],[aria-label],[title]')]
+      .find(function (e) { return /playback settings|settings/i.test((e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '')) && isVisible(e); });
+    if (!gear) {
+      if (!pickHighestQuality()) showToast('Kein Qualitaets-Menue gefunden');
+      return;
+    }
+    gear.click();
+    setTimeout(function () {
+      var q = [...document.querySelectorAll('div,span,button,li')]
+        .find(function (e) { return (e.innerText || '').trim() === 'Quality' && isVisible(e); });
+      if (q) q.click();
+      setTimeout(function () {
+        var items = [...document.querySelectorAll('div,li,button,span')]
+          .filter(function (e) { return /^(_panelItemContainer_|panelItem)/.test(e.className || '') && isVisible(e); });
+        var labels = items.map(function (e) { return { el: e, t: (e.innerText || '').trim() }; })
+          .filter(function (o) { return /^(4K|2160p?|1440p?|1080p?|720p?|480p?)/i.test(o.t); })
+          .sort(function (a, b) { return qualityRank(b.t) - qualityRank(a.t); });
+        if (labels.length) {
+          labels[0].el.click();
+          showToast('Qualitaet: ' + labels[0].t);
+        } else if (!pickHighestQuality()) {
+          showToast('Keine Qualitaets-Optionen gefunden');
+        }
+      }, 500);
+    }, 400);
+  }
+
+  function restartVideo() {
+    var v = bigVideo();
+    if (!v) { showToast('Kein Video'); return; }
+    try { v.currentTime = 0; v.play(); showToast('Von vorn'); } catch (e) {}
+  }
+
+  // Dark Mode + hoechste Qualitaet vorbelegen. Floatplane speichert beides
+  // in localStorage; resolution null heisst Auto, "4K" ist die oberste Stufe.
+  try {
+    var th = localStorage.getItem('fp:theme-preferred');
+    if (th !== '"dark"' && th !== 'dark') {
+      localStorage.setItem('fp:theme-preferred', '"dark"');
+      document.documentElement.classList.remove('theme-light');
+      document.documentElement.classList.add('theme-dark');
+    }
+  } catch (e0) {}
+  try {
+    var psRaw = localStorage.getItem('fp:player:settings');
+    if (psRaw) {
+      var ps = JSON.parse(psRaw);
+      if (!ps.resolution || ps.resolution === 'Auto' || ps.resolution === 'auto') {
+        ps.resolution = '4K';
+        localStorage.setItem('fp:player:settings', JSON.stringify(ps));
       }
     }
-  }
+  } catch (e00) {}
 
   /* ---------- Player-Leiste ---------- */
   var bar, barButtons = [], barIdx = 0, barTimer = null;
@@ -585,6 +628,7 @@
       { t: 'Play/Pause', f: togglePlay },
       { t: '-10 s', f: function () { seek(-10); } },
       { t: '+10 s', f: function () { seek(10); } },
+      { t: 'Von vorn', f: restartVideo },
       { t: 'Vollbild', f: toggleFullscreen },
       { t: 'Qualitaet', f: cycleQuality },
       { t: 'Zurueck', f: function () { closeBar(); } }
@@ -611,6 +655,12 @@
     for (var i = 0; i < barButtons.length; i++) {
       barButtons[i].el.className = 'fp-tv-btn' + (i === barIdx ? ' sel' : '');
     }
+    // Timer neu starten, sonst schliesst die Leiste mitten im Navigieren
+    // und die Pfeiltasten spulen ploetzlich wieder.
+    if (barVisible) {
+      if (barTimer) clearTimeout(barTimer);
+      barTimer = setTimeout(closeBar, 8000);
+    }
   }
 
   function openBar() {
@@ -619,7 +669,7 @@
     bar.className = '';
     drawCursor();
     if (barTimer) clearTimeout(barTimer);
-    barTimer = setTimeout(closeBar, 5000);
+    barTimer = setTimeout(closeBar, 8000);
   }
   function closeBar() {
     if (!bar) return;
@@ -641,6 +691,7 @@
     var k = e.keyCode;
 
     if (barAlive()) {
+      e.stopPropagation();
       if (k === 37) { selectBar(barIdx - 1); e.preventDefault(); return; }
       if (k === 39) { selectBar(barIdx + 1); e.preventDefault(); return; }
       if (k === 13) { barButtons[barIdx].f(); e.preventDefault(); return; }
@@ -648,6 +699,9 @@
       if (k === KEY_PLAY || k === KEY_PLAYPAUSE || k === KEY_PAUSE) { togglePlay(); e.preventDefault(); return; }
       if (k === KEY_FF) { seek(10); e.preventDefault(); return; }
       if (k === KEY_RW) { seek(-10); e.preventDefault(); return; }
+      // Alles andere (auch 33/34 Kanal) nicht an den Player durchlassen,
+      // solange die Leiste offen ist.
+      e.preventDefault();
       return;
     }
 
