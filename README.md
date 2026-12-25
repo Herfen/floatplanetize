@@ -4,18 +4,22 @@ Kein offizieller Floatplane-Client existiert für Tizen. Dieses Modul baut die
 Floatplane-Webseite in TizenBrew (Samsung-Tizen-TVs) mit Fernbedienungstauglichkeit.
 
 ## Features
-- D-Pad-Navigation mit sichtbarem Fokusrahmen (spatial navigation)
-- OK/Enter klickt das fokussierte Element
-- Zurück-Taste = Browser-History zurück, sonst App beenden
-- Play/Pause, Vorspulen/Zurückspulen (+/-10 s) über Media- und Kanal-Tasten
-- Grüne Farbtaste = Mauszeiger an/aus (für Hover-Menüs)
+- Leanback-Navigation: Fokusring innen (wird von Floatplane-CSS nicht abgeschnitten),
+  Vignette, Titel-Banner, Karten skalieren beim Fokus
+- OK/Enter klickt das fokussierte Element bzw. startet die Wiedergabe
+- Zurück-Taste = Browser-History zurück, im Vollbild beendet sie das Vollbild
+- Player-Leiste (Play/Pause, -10 s, +10 s, Vollbild, Qualität, Zurück), öffnet per OK
+  und automatisch, sobald ein Video läuft
+- Vollbild per CSS, Qualität versucht einmal pro Video die höchste Stufe
 - Login bleibt als Cookie im TV-Browser gespeichert (kein erneutes Login)
 
 ## Installation
 1. TizenBrew muss installiert sein (Developermode, siehe TizenBrew-Doku).
-2. TizenBrew öffnen, Modul hinzufügen: `gh/Herfen/floatplane-tizen@main`
-   (alternativ als npm-Paket veröffentlichen und `npm/floatplane-tizen` verwenden).
-3. Modul starten → Floatplane-Webseite lädt, Login einmal auf der TV durchführen.
+2. TizenBrew öffnen, **Add GitHub module** wählen und nur `Herfen/floatplane-tizen`
+   eintippen. **Wichtig: `gh/` nicht mit eintippen**, das setzt TizenBrew selbst davor.
+3. Wer eine feste Version will (JsDelivr cached den Branch manchmal alt):
+   `Herfen/floatplane-tizen@v2.0.0`
+4. Modul starten → Floatplane-Webseite lädt, Login einmal auf der TV durchführen.
 
 ## Modul lokal in TizenBrew nutzen
 Der Eintrag in der TizenBrew-Konfiguration ist `<type>/<name>`, z. B. `gh/Herfen/floatplane-tizen`.
@@ -24,4 +28,5 @@ Repo öffentlich auf GitHub liegen.
 
 ## Struktur
 - `package.json` — TizenBrew-Modulmetadaten (`packageType: mods`, `websiteURL`, `main`, `keys`)
-- `main.js` — injiziertes User-Script (Navigation, Tastenbelegung)
+- `main.js` — injiziertes User-Script (Navigation, Tastenbelegung, Player-Leiste)
+- `logo.svg` — Logo: Fantasie-Wasserflugzeug, das einen Planeten erschafft
