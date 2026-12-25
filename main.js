@@ -206,6 +206,16 @@
       var rr = el.getBoundingClientRect();
       if (rr.width < 30 || rr.height < 30) continue;
       if (rr.bottom < -150 || rr.top > window.innerHeight + 150) continue;
+      // Riesige Container (Sidebar-Wrapper, Feed-Listen) sind keine Ziele
+      if (rr.width > window.innerWidth * 0.8 || rr.height > window.innerHeight * 0.7) continue;
+      // Elemente innerhalb eines Links/Buttons sind keine eigenen Ziele
+      var insideClickable = false;
+      var pp = el.parentNode;
+      while (pp && pp !== document.body) {
+        if (pp.nodeType === 1 && pp.matches && pp.matches(SEL)) { insideClickable = true; break; }
+        pp = pp.parentNode;
+      }
+      if (insideClickable) continue;
       var st;
       try { st = window.getComputedStyle(el); } catch (e) { continue; }
       if (st.cursor !== 'pointer') continue;
@@ -214,6 +224,7 @@
     }
 
     var seenHit = [], targets = [];
+    var hitSet = [];
     for (var j = 0; j < hits.length; j++) {
       var h = hits[j];
       if (!h || h.nodeType !== 1) continue;
@@ -224,6 +235,31 @@
       if (h.tagName === 'VIDEO') continue;
       if (h.disabled) continue;
       try { if (window.getComputedStyle(h).pointerEvents === 'none') continue; } catch (e2) {}
+      var hr = h.getBoundingClientRect();
+      if (hr.width > window.innerWidth * 0.8 || hr.height > window.innerHeight * 0.7) continue;
+      // Container, die selbst Links/Buttons enthalten (Sidebar-Wrapper, Menue-Listen),
+      // sind keine Ziele. Ein <a> oder <button> darf natuerlich Kinder haben.
+      if (h.tagName !== 'A' && h.tagName !== 'BUTTON') {
+        var kids = h.querySelectorAll('a[href],button,[role="button"],[tabindex]');
+        if (kids.length > 0) continue;
+        // ... und auch sonst kein Element mit cursor:pointer enthalten
+        if (h.getElementsByTagName('*').length > 3) {
+          var hasPtr = false;
+          var sub = h.getElementsByTagName('*');
+          for (var s = 0; s < sub.length && s < 60; s++) {
+            try { if (window.getComputedStyle(sub[s]).cursor === 'pointer') { hasPtr = true; break; } } catch (e3) {}
+          }
+          if (hasPtr) continue;
+        }
+      }
+      // Treffer, die in einem anderen klickbaren Treffer stecken, sind keine eigenen Ziele
+      var inside = false;
+      var anc = h.parentNode;
+      while (anc && anc !== document.body) {
+        if (anc.nodeType === 1 && hits.indexOf(anc) !== -1) { inside = true; break; }
+        anc = anc.parentNode;
+      }
+      if (inside) continue;
       var card = climbToCard(h);
       targets.push({ hit: h, card: card, isPlayer: false });
     }
@@ -333,10 +369,24 @@
   }
 
   /* ---------- Navigation ---------- */
+  function sameTarget(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    if (a.isPlayer && b.isPlayer) return true;
+    return !a.isPlayer && !b.isPlayer && a.hit === b.hit;
+  }
+
+  function findActiveIndex(all) {
+    for (var i = 0; i < all.length; i++) if (sameTarget(all[i], active)) return i;
+    return -1;
+  }
+
   function pickDirection(dir) {
     var all = collect();
     if (!all.length) return null;
-    if (!active || all.indexOf(active) === -1) return all[0];
+    var ai = findActiveIndex(all);
+    if (ai === -1) return all[0];
+    active = all[ai]; // frisches Objekt aus dem Cache, sonst laeuft der Vergleich ins Leere
     var a = targetRect(active);
     if (!a) return all[0];
     var best = null, bestScore = Infinity;
@@ -344,7 +394,7 @@
 
     for (var i = 0; i < all.length; i++) {
       var cand = all[i];
-      if (cand === active) continue;
+      if (i === ai) continue;
       var c = targetRect(cand);
       if (!c) continue;
       var dx = c.cx - a.cx, dy = c.cy - a.cy;
