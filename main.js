@@ -1,19 +1,22 @@
 /*
- * Floatplane fuer Samsung Tizen TVs (TizenBrew "mods"-Modul)  v1.2.0
+ * Floatplane fuer Samsung Tizen TVs (TizenBrew "mods"-Modul)  v1.3.0
  *
- *  - Sichtbarer Fokusrahmen fuer alle klickbaren Elemente, auch Karten/Thumbs
- *    ohne tabindex (Erkennung ueber cursor:pointer).
- *  - Beim Oeffnen einer Videoseite wird automatisch das grosse Video fokussiert.
- *  - OK auf dem Video: Play/Pause und Steuerleiste oeffnen. Die Leiste kommt
- *    auch automatisch, sobald ein grosses Video zu spielen beginnt (4 s, dann weg).
- *  - Leiste: Play/Pause, -10 s, +10 s, Vollbild, Qualitaet, Zurueck.
- *  - Vollbild per CSS (position:fixed, volle Flaeche, z-index ueber allem),
- *    damit die eigene Leiste im Vollbild sichtbar bleibt. Zurueck beendet es.
- *  - Qualitaet: sucht sichtbare Qualitaets-Optionen (2160p/4K, 1440p, 1080p ...)
- *    und waehlt die hoechste; versucht es einmal pro Video automatisch.
- *  - Nur D-Pad, OK, Zurueck und Media-Tasten (Fernbedienung ohne Farbtasten).
+ *  v1.3: stabilere Fokuserkennung (Videoplayer vor dem Abspielen ist oft nur
+ *  ein Poster-Kasten mit Play-Button, kein <video>), Richtungs-Navigation mit
+ *  Fallback, Player-Leiste oeffnet zuverlaessig sobald ein Video laeuft,
+ *  Vollbild per CSS + Video an body gehaengt.
  *
- * Ziel: Tizen-Chromium (Chrome 69+), daher ES5-Stil.
+ *  - Blauer Fokusrahmen auf allem Klickbaren (Links, Buttons, Karten, Thumbs,
+ *    Player-Flaeche, Eingabefelder).
+ *  - OK: klickt das Element; auf der Player-Flaeche startet es das Video.
+ *  - Laeuft ein Video: OK/Unten oeffnet Leiste (Play/Pause, -10 s, +10 s,
+ *    Vollbild, Qualitaet, Zurueck); Links/Rechts spulen; Zurueck verlaesst
+ *    Vollbild bzw. geht eine Seite zurueck.
+ *  - Leiste verschwindet nach 4,5 s, liegt nie auf dem Videobild.
+ *  - Qualitaet: hoechste sichtbare Stufe einmal pro Video automatisch,
+ *    zusaetzlich per Leisten-Knopf.
+ *
+ *  Ziel: Tizen-Chromium (Chrome 69+), daher ES5-Stil.
  */
 (function () {
   if (window.__floatplaneTizenLoaded) return;
@@ -31,6 +34,7 @@
     '.' + FOCUS_CLASS +
     '{outline:6px solid #00c2ff!important;outline-offset:4px!important;' +
     'border-radius:6px!important;box-shadow:0 0 0 3px #000,0 0 18px 4px rgba(0,194,255,.8)!important}' +
+    'html.fp-tv-fson,html.fp-tv-fson body{background:#000!important;}' +
     '.' + FS_CLASS +
     '{position:fixed!important;top:0!important;left:0!important;' +
     'width:100vw!important;height:100vh!important;max-width:none!important;' +
@@ -58,7 +62,7 @@
 
   var hint = document.createElement('div');
   hint.id = 'fp-tv-hint';
-  hint.textContent = 'OK = Klick / Video-Steuerung  ·  Zurueck = zurueck';
+  hint.textContent = 'OK = Klick / Video  ·  Zurueck = zurueck';
   document.documentElement.appendChild(hint);
   setTimeout(function () { hint.style.opacity = '0'; }, 6000);
 
@@ -76,7 +80,8 @@
   /* ---------- Sichtbarkeit ---------- */
   function isVisible(el) {
     if (!el) return false;
-    if (el.tagName !== 'VIDEO' && el.offsetParent === null) return false;
+    if (el.tagName !== 'VIDEO' && el.tagName !== 'BODY' && el.tagName !== 'HTML' &&
+      el.offsetParent === null) return false;
     var r = el.getBoundingClientRect();
     if (r.width < 4 || r.height < 4) return false;
     var st = window.getComputedStyle(el);
@@ -88,19 +93,58 @@
     if (!el || el.tagName !== 'VIDEO') return false;
     if (!isVisible(el)) return false;
     var r = el.getBoundingClientRect();
-    return r.width >= window.innerWidth * 0.4 && r.height >= window.innerHeight * 0.2;
+    return r.width >= window.innerWidth * 0.3 && r.height >= window.innerHeight * 0.15;
+  }
+
+  var allVideos = [];
+  function refreshVideos() {
+    var v = document.querySelectorAll('video');
+    allVideos = Array.prototype.slice.call(v);
   }
 
   function bigVideo() {
-    var vids = Array.prototype.slice.call(document.querySelectorAll('video'));
+    refreshVideos();
     var best = null, bestArea = 0;
-    for (var i = 0; i < vids.length; i++) {
-      if (!isBigVideoEl(vids[i])) continue;
-      var r = vids[i].getBoundingClientRect();
+    for (var i = 0; i < allVideos.length; i++) {
+      var v = allVideos[i];
+      if (!isBigVideoEl(v)) continue;
+      var r = v.getBoundingClientRect();
       var area = r.width * r.height;
-      if (area > bestArea) { bestArea = area; best = vids[i]; }
+      if (area > bestArea) { bestArea = area; best = v; }
     }
     return best;
+  }
+
+  /* ---------- Player-Flaeche ---------- */
+  // Der Player ist vor dem Abspielen oft nur ein grosser Poster-Kasten mit
+  // Play-Symbol, kein <video>. Wir suchen ein grosses, klickbares Element im
+  // oberen Seitenbereich, das ein Video/Poster enthaelt.
+  function playerSurface() {
+    var bv = bigVideo();
+    if (bv) return bv;
+    var cands = document.querySelectorAll('div,section,article,figure,picture');
+    var best = null, bestArea = 0;
+    for (var i = 0; i < cands.length; i++) {
+      var el = cands[i];
+      if (el.children.length > 40) continue;
+      var r = el.getBoundingClientRect();
+      if (r.width < window.innerWidth * 0.3 || r.height < window.innerHeight * 0.2) continue;
+      if (r.bottom < 0 || r.top > window.innerHeight) continue;
+      if (r.top > window.innerHeight * 0.6) continue;
+      var st = window.getComputedStyle(el);
+      var isPointer = st.cursor === 'pointer';
+      var hasMedia = !!el.querySelector('video');
+      var hasPoster = !!el.querySelector('img') && (isPointer || st.backgroundImage !== 'none');
+      if (!(hasMedia || hasPoster)) continue;
+      var area = r.width * r.height;
+      // kleinste Flaeche, die das Poster/Video komplett enthaelt
+      if (area > bestArea) {
+        // bevorzuge echte pointer-Flaechen
+        if (isPointer || hasMedia) { best = el; bestArea = area; }
+      }
+    }
+    if (best) return best;
+    return null;
   }
 
   /* ---------- Fokussierbare Elemente ---------- */
@@ -108,30 +152,27 @@
 
   function collect() {
     var now = Date.now();
-    if (!cacheDirty && (now - cacheTime) < 350) return cache;
+    if (!cacheDirty && (now - cacheTime) < 300) return cache;
     cacheTime = now; cacheDirty = false;
 
     var sel = 'a[href],button,input,select,textarea,video,' +
-      '[role="button"],[role="link"],[role="tab"],[tabindex],[onclick],summary,' +
-      '[aria-label],[title]';
+      '[role="button"],[role="link"],[role="tab"],[tabindex],[onclick],summary';
     var nodes = Array.prototype.slice.call(document.querySelectorAll(sel));
 
-    // Karten / Thumbs ohne tabindex: cursor:pointer mit Bild drin
-    var all = document.querySelectorAll('div,li,article,figure,section,span');
+    // Alle Elemente mit cursor:pointer als Karten/Thumbs/Player-Flaeche
+    var all = document.querySelectorAll('div,li,article,figure,section,span,img');
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
-      if (el.children.length > 8) continue;
       var r = el.getBoundingClientRect();
-      if (r.width < 60 || r.height < 40) continue;
-      if (r.width > 1400 || r.height > 900) continue;
-      if (r.bottom < -200 || r.top > window.innerHeight + 200) continue;
+      if (r.width < 24 || r.height < 24) continue;
+      if (r.bottom < -100 || r.top > window.innerHeight + 100) continue;
       var st = window.getComputedStyle(el);
       if (st.cursor !== 'pointer') continue;
       if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') continue;
-      if (!el.querySelector('img,video') && st.backgroundImage === 'none') continue;
       nodes.push(el);
     }
 
+    // Duplikate raus, sichtbar filtern, verschachtelte Kandidaten reduzieren
     var out = [], seen = [];
     for (var j = 0; j < nodes.length; j++) {
       var n = nodes[j];
@@ -141,30 +182,34 @@
       if (n.id && /^fp-tv-/.test(n.id)) continue;
       if (n.tagName === 'VIDEO') { if (!isBigVideoEl(n)) continue; }
       else if (n.disabled) continue;
-      else {
-        var s2 = window.getComputedStyle(n);
-        if (s2.pointerEvents === 'none') continue;
-        // nur "kleinste" klickbare Schicht: verschachtelte Treffer verwerfen
-        var skip = false;
-        var p = n.parentNode;
-        while (p && p !== document.body) {
-          if (seen.indexOf(p) !== -1 && p.tagName !== 'VIDEO' &&
-            (p.tagName === 'A' || p.tagName === 'BUTTON' || p.getAttribute('role') === 'button')) {
-            skip = true; break;
-          }
-          p = p.parentNode;
-        }
-        if (skip) continue;
-      }
+      else if (window.getComputedStyle(n).pointerEvents === 'none') continue;
       out.push(n);
     }
-    cache = out;
-    return out;
+
+    // Wenn ein Kandidat einen anderen Kandidaten fast komplett enthaelt,
+    // ist der aeussere nur ein Wrapper -> raus (ausser er ist ein Link/Button).
+    var reduced = [];
+    for (var k = 0; k < out.length; k++) {
+      var a = out[k];
+      if (a.tagName === 'A' || a.tagName === 'BUTTON' || a.tagName === 'VIDEO') {
+        reduced.push(a); continue;
+      }
+      var ra = a.getBoundingClientRect();
+      var containsSmaller = false;
+      for (var m = 0; m < out.length; m++) {
+        if (m === k) continue;
+        var b = out[m];
+        if (!a.contains(b)) continue;
+        var rb = b.getBoundingClientRect();
+        if (rb.width * rb.height > ra.width * ra.height * 0.55) { containsSmaller = true; break; }
+      }
+      if (!containsSmaller) reduced.push(a);
+    }
+    cache = reduced;
+    return cache;
   }
 
   function markDirty() { cacheDirty = true; }
-
-  function focusables() { return collect(); }
 
   function setActive(el) {
     if (active && active.classList) active.classList.remove(FOCUS_CLASS);
@@ -190,32 +235,40 @@
   }
 
   function pickDirection(dir) {
-    var all = focusables();
+    var all = collect();
     if (!all.length) return null;
     if (!active || all.indexOf(active) === -1) return all[0];
     var a = rectOf(active), best = null, bestScore = Infinity;
+    var fallback = null, fallbackScore = Infinity;
+
     for (var i = 0; i < all.length; i++) {
       var cand = all[i];
       if (cand === active) continue;
-      var c = rectOf(cand), dx = c.cx - a.cx, dy = c.cy - a.cy, p, s;
-      if (dir === 'right') {
-        if (c.left < a.right - a.w * 0.25) continue;
-        p = c.left - a.right; s = Math.abs(dy);
-      } else if (dir === 'left') {
-        if (c.right > a.left + a.w * 0.25) continue;
-        p = a.left - c.right; s = Math.abs(dy);
-      } else if (dir === 'down') {
-        if (c.top < a.bottom - a.h * 0.25) continue;
-        p = c.top - a.bottom; s = Math.abs(dx);
-      } else {
-        if (c.bottom > a.top + a.h * 0.25) continue;
-        p = a.top - c.bottom; s = Math.abs(dx);
+      var c = rectOf(cand);
+      var dx = c.cx - a.cx, dy = c.cy - a.cy;
+      var p = null, s = null;
+
+      if (dir === 'right' && c.left >= a.right - a.w * 0.3) { p = c.left - a.right; s = Math.abs(dy); }
+      else if (dir === 'left' && c.right <= a.left + a.w * 0.3) { p = a.left - c.right; s = Math.abs(dy); }
+      else if (dir === 'down' && c.top >= a.bottom - a.h * 0.3) { p = c.top - a.bottom; s = Math.abs(dx); }
+      else if (dir === 'up' && c.bottom <= a.top + a.h * 0.3) { p = a.top - c.bottom; s = Math.abs(dx); }
+
+      if (p !== null) {
+        if (p < 0) p = 0;
+        var score = p + s * 2.2;
+        if (score < bestScore) { bestScore = score; best = cand; }
       }
-      if (p < -4) p = 0;
-      var score = p + s * 2.5;
-      if (score < bestScore) { bestScore = score; best = cand; }
+
+      // Fallback: naechstes Element in Richtung, ohne strenge Achsen-Bedingung
+      var fb;
+      if (dir === 'right') fb = dx > 0 ? dx * 1.0 + Math.abs(dy) * 3 : Infinity;
+      else if (dir === 'left') fb = dx < 0 ? -dx * 1.0 + Math.abs(dy) * 3 : Infinity;
+      else if (dir === 'down') fb = dy > 0 ? dy * 1.0 + Math.abs(dx) * 3 : Infinity;
+      else fb = dy < 0 ? -dy * 1.0 + Math.abs(dx) * 3 : Infinity;
+      if (fb < fallbackScore) { fallbackScore = fb; fallback = cand; }
     }
-    return best;
+    if (best) return best;
+    return fallback;
   }
 
   function navigate(dir) {
@@ -227,23 +280,23 @@
   function currentVideo() { return bigVideo(); }
 
   function videoPlaying() {
-    var v = currentVideo();
+    var v = bigVideo();
     return !!(v && !v.paused && !v.ended && v.readyState > 1);
   }
 
   function isFullscreen() {
-    return !!(document.fullscreenElement || document.webkitFullscreenElement ||
-      (currentVideo() && currentVideo().classList.contains(FS_CLASS)));
+    return document.documentElement.classList.contains('fp-tv-fson') ||
+      !!(document.fullscreenElement || document.webkitFullscreenElement);
   }
 
   function togglePlay() {
-    var v = currentVideo();
+    var v = bigVideo();
     if (!v) return;
     if (v.paused) { v.play(); showToast('Play'); } else { v.pause(); showToast('Pause'); }
   }
 
   function seek(delta) {
-    var v = currentVideo();
+    var v = bigVideo();
     if (!v) return;
     var d = v.duration;
     var t = v.currentTime + delta;
@@ -253,28 +306,40 @@
   }
 
   /* ---------- Vollbild per CSS ---------- */
+  var fsSavedParent = null, fsSavedNext = null;
+
   function enterFullscreen() {
-    var v = currentVideo();
+    var v = bigVideo();
     if (!v) return;
-    v.setAttribute('data-fp-tv-style', v.getAttribute('style') || '');
+    document.documentElement.classList.add('fp-tv-fson');
+    if (v.parentNode && v.parentNode !== document.body) {
+      fsSavedParent = v.parentNode;
+      fsSavedNext = v.nextSibling;
+      document.body.appendChild(v);
+    }
     v.classList.add(FS_CLASS);
     showToast('Vollbild');
   }
+
   function exitFullscreen() {
-    var v = currentVideo();
+    var v = document.querySelector('video.' + FS_CLASS) || bigVideo();
+    document.documentElement.classList.remove('fp-tv-fson');
     if (v) {
       v.classList.remove(FS_CLASS);
-      var old = v.getAttribute('data-fp-tv-style') || '';
-      if (old) v.setAttribute('style', old); else v.removeAttribute('style');
-      v.removeAttribute('data-fp-tv-style');
+      if (fsSavedParent && v.parentNode === document.body) {
+        try { fsSavedParent.insertBefore(v, fsSavedNext); } catch (e) {}
+      }
     }
+    fsSavedParent = null; fsSavedNext = null;
     if (document.fullscreenElement && document.exitFullscreen) {
-      try { document.exitFullscreen(); } catch (e) {}
+      try { document.exitFullscreen(); } catch (e2) {}
     }
     showToast('Vollbild aus');
   }
+
   function toggleFullscreen() {
-    if (isFullscreen()) exitFullscreen(); else enterFullscreen();
+    if (document.documentElement.classList.contains('fp-tv-fson')) exitFullscreen();
+    else enterFullscreen();
   }
 
   /* ---------- Qualitaet ---------- */
@@ -301,7 +366,7 @@
     return 0;
   }
 
-  function pickHighestQuality(silent) {
+  function pickHighestQuality() {
     var items = findQualityLabels().sort(function (a, b) {
       return qualityRank(b.label) - qualityRank(a.label);
     });
@@ -326,30 +391,31 @@
 
   var qualityTriedFor = '';
   function tryAutoQuality() {
-    var v = currentVideo();
+    var v = bigVideo();
     if (!v) return;
     var key = (v.currentSrc || '') + '|' + (v.src || '');
+    if (!key || key === '|') return;
     if (key === qualityTriedFor) return;
     qualityTriedFor = key;
     setTimeout(function () {
-      if (!pickHighestQuality(true)) {
+      if (!pickHighestQuality()) {
         var gear = findGearButton();
         if (gear) {
           gear.click();
-          setTimeout(function () { pickHighestQuality(true); }, 800);
+          setTimeout(function () { pickHighestQuality(); }, 800);
         }
       }
     }, 1500);
   }
 
   function cycleQuality() {
-    if (!pickHighestQuality(false)) {
+    if (!pickHighestQuality()) {
       var gear = findGearButton();
       if (gear) {
         gear.click();
         showToast('Qualitaet ...');
         setTimeout(function () {
-          if (!pickHighestQuality(false)) showToast('Keine Qualitaets-Optionen gefunden');
+          if (!pickHighestQuality()) showToast('Keine Qualitaets-Optionen gefunden');
         }, 900);
       } else {
         showToast('Kein Qualitaets-Menue gefunden');
@@ -417,6 +483,13 @@
   var KEY_PLAY = 415, KEY_PAUSE = 19, KEY_PLAYPAUSE = 10252;
   var KEY_FF = 417, KEY_RW = 412;
 
+  function activeIsPlayer() {
+    if (!active) return false;
+    if (active.tagName === 'VIDEO') return true;
+    if (active.querySelector && active.querySelector('video')) return true;
+    return false;
+  }
+
   function onKey(e) {
     var t = e.target;
     var typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
@@ -435,7 +508,7 @@
 
     if (k === KEY_PLAY || k === KEY_PLAYPAUSE) { togglePlay(); e.preventDefault(); return; }
     if (k === KEY_PAUSE) {
-      var vp = currentVideo(); if (vp) vp.pause();
+      var vp = bigVideo(); if (vp) vp.pause();
       e.preventDefault(); return;
     }
     if (k === KEY_FF) { seek(10); e.preventDefault(); return; }
@@ -443,7 +516,7 @@
 
     if (k === KEY_BACK) {
       if (typing) { t.blur(); e.preventDefault(); return; }
-      if (isFullscreen()) { exitFullscreen(); e.preventDefault(); return; }
+      if (document.documentElement.classList.contains('fp-tv-fson')) { exitFullscreen(); e.preventDefault(); return; }
       if (window.history.length > 1) window.history.back();
       else { try { tizen.application.getCurrentApplication().exit(); } catch (ex) {} }
       e.preventDefault(); return;
@@ -451,10 +524,17 @@
 
     if (k === 13) {
       if (typing) return;
-      if (active && active.tagName === 'VIDEO') {
-        var v = active;
-        if (v.paused) { v.play(); setTimeout(openBar, 250); }
-        else openBar();
+      if (activeIsPlayer()) {
+        var v = bigVideo();
+        var el = active;
+        // Poster-Kasten: Klick startet das Video, sonst Play/Pause
+        if (v && !v.paused) { openBar(); e.preventDefault(); return; }
+        if (el.tagName === 'VIDEO' && el.paused) {
+          el.play(); setTimeout(function () { if (videoPlaying()) openBar(); }, 400);
+          e.preventDefault(); return;
+        }
+        if (el.click) el.click();
+        setTimeout(function () { if (videoPlaying()) openBar(); }, 600);
         e.preventDefault(); return;
       }
       if (active) {
@@ -465,12 +545,13 @@
       return;
     }
 
-    // Pfeile
     if (typing) return;
 
-    if (isFullscreen() && (k === 40 || k === 38)) { openBar(); e.preventDefault(); return; }
+    if (document.documentElement.classList.contains('fp-tv-fson')) {
+      if (k === 40 || k === 38) { openBar(); e.preventDefault(); return; }
+    }
 
-    if (videoPlaying() && active && active.tagName === 'VIDEO') {
+    if (videoPlaying() && activeIsPlayer()) {
       if (k === 40 || k === 38) { openBar(); e.preventDefault(); return; }
       if (k === 37) { seek(-10); e.preventDefault(); return; }
       if (k === 39) { seek(10); e.preventDefault(); return; }
@@ -484,40 +565,52 @@
 
   /* ---------- Fokus nachziehen ---------- */
   function ensureFocus() {
-    if (videoPlaying() && isFullscreen()) return;
-    if (active && document.contains(active) && isVisible(active)) return;
-    var bv = bigVideo();
-    if (bv) { setActive(bv); return; }
-    var all = focusables();
-    if (all.length) setActive(all[0]);
+    // Auf Videoseiten zuerst den Player fokussieren
+    if (!active || !document.contains(active) || !isVisible(active)) {
+      var ps = playerSurface();
+      if (ps) { setActive(ps); return; }
+      var all = collect();
+      if (all.length) setActive(all[0]);
+    }
   }
 
   document.addEventListener('keydown', onKey, true);
 
-  // Sobald ein grosses Video startet: Leiste zeigen, Qualitaet versuchen
+  // Sobald ein Video startet: Leiste zeigen, Qualitaet versuchen
   document.addEventListener('play', function (ev) {
     var t = ev.target;
     if (!t || t.tagName !== 'VIDEO') return;
     if (!isBigVideoEl(t)) return;
-    if (!active || active !== t) setActive(t);
+    if (active !== t) setActive(t);
     tryAutoQuality();
     if (!barAlive()) setTimeout(function () { if (videoPlaying()) openBar(); }, 400);
   }, true);
 
-  // DOM-Aenderungen: Fokusliste neu sammeln, ggf. Video fokussieren
+  // Pruefschleife: Video laeuft, Leiste zu? -> Leiste zeigen
+  var lastPlaying = false;
+  setInterval(function () {
+    var playing = videoPlaying();
+    if (playing && !lastPlaying) {
+      // Video ist gerade angesprungen
+      var v = bigVideo();
+      if (v) tryAutoQuality();
+      if (!barAlive()) setTimeout(openBar, 250);
+    }
+    lastPlaying = playing;
+  }, 800);
+
   var mo = new MutationObserver(function () {
     markDirty();
     if (!active || !document.contains(active)) ensureFocus();
   });
   mo.observe(document.documentElement, { childList: true, subtree: true });
-
   window.addEventListener('scroll', markDirty, true);
 
   var ticks = 0;
   var iv = setInterval(function () {
     ticks++;
     ensureFocus();
-    if (ticks > 60) clearInterval(iv); // nach ~30 s nur noch bei Mutationen
+    if (ticks > 60) clearInterval(iv);
   }, 500);
 
   document.addEventListener('focusin', function (ev) {
