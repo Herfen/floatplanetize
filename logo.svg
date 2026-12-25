@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="space" cx="50%" cy="45%" r="75%">
+      <stop offset="0%" stop-color="#20233a"/>
+      <stop offset="60%" stop-color="#12131f"/>
+      <stop offset="100%" stop-color="#06060c"/>
+    </radialGradient>
+    <radialGradient id="planet" cx="38%" cy="32%" r="75%">
+      <stop offset="0%" stop-color="#9fe9ff"/>
+      <stop offset="45%" stop-color="#3a9fd4"/>
+      <stop offset="100%" stop-color="#0b3a5c"/>
+    </radialGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7fe6ff" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#7fe6ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="hull" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#b9c7d6"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e8f2fb"/>
+      <stop offset="100%" stop-color="#8fa6bb"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="96" fill="url(#space)"/>
+
+  <!-- Sterne -->
+  <g fill="#ffffff">
+    <circle cx="70" cy="72" r="2.2" opacity=".9"/>
+    <circle cx="132" cy="40" r="1.4" opacity=".6"/>
+    <circle cx="432" cy="60" r="2" opacity=".8"/>
+    <circle cx="470" cy="132" r="1.5" opacity=".55"/>
+    <circle cx="58" cy="196" r="1.6" opacity=".5"/>
+    <circle cx="212" cy="28" r="1.3" opacity=".7"/>
+    <circle cx="402" cy="178" r="1.2" opacity=".5"/>
+    <circle cx="96" cy="300" r="1.5" opacity=".45"/>
+    <circle cx="452" cy="248" r="1.6" opacity=".5"/>
+  </g>
+
+  <!-- entstehender Planet -->
+  <circle cx="352" cy="300" r="104" fill="url(#planet)"/>
+  <g fill="#8be3ff" opacity=".28">
+    <ellipse cx="318" cy="256" rx="54" ry="26"/>
+    <ellipse cx="386" cy="330" rx="44" ry="20"/>
+    <ellipse cx="330" cy="352" rx="26" ry="12"/>
+  </g>
+  <circle cx="352" cy="300" r="104" fill="none" stroke="#bff2ff" stroke-opacity=".45" stroke-width="3"/>
+  <circle cx="352" cy="300" r="116" fill="none" stroke="#00c2ff" stroke-opacity=".25" stroke-width="10"/>
+
+  <!-- Energiebogen vom Flugzeug zum Planeten -->
+  <path d="M300 236 C330 180 396 176 424 214 C444 242 434 268 408 272"
+        fill="none" stroke="url(#glow)" stroke-width="16" stroke-linecap="round" opacity=".7"/>
+  <path d="M300 236 C330 180 396 176 424 214 C444 242 434 268 408 272"
+        fill="none" stroke="#d8f7ff" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- Fantasie-Wasserflugzeug -->
+  <g transform="translate(58 120) rotate(-14)">
+    <!-- Schwimmer -->
+    <path d="M82 164 L92 176 L128 176 L128 164 Z" fill="#5d6b7d"/>
+    <path d="M116 150 L124 150 L126 166 L114 166 Z" fill="#b9c7d6"/>
+    <path d="M96 150 L104 150 L104 166 L94 166 Z" fill="#b9c7d6"/>
+    <!-- Rumpf -->
+    <path d="M18 118 C60 96 118 92 168 106 C178 110 176 128 162 134
+             C110 152 52 150 22 136 C10 130 10 122 18 118 Z" fill="url(#hull)"/>
+    <path d="M22 136 C52 150 110 152 162 134 C150 146 96 160 34 152 Z" fill="#4a5b6e" opacity=".55"/>
+    <!-- Kanzel -->
+    <path d="M86 104 C96 92 116 92 126 104 C112 108 96 108 86 104 Z" fill="#8fe6ff" opacity=".9"/>
+    <!-- Tragflaeche -->
+    <path d="M70 124 L44 156 L82 156 L118 132 Z" fill="url(#wing)"/>
+    <path d="M70 124 L44 156 L82 156 L118 132 Z" fill="none" stroke="#6d8298" stroke-width="2"/>
+    <!-- Schwanzflosse -->
+    <path d="M150 106 L164 84 L176 86 L168 110 Z" fill="url(#wing)"/>
+    <path d="M150 106 L164 84 L176 86 L168 110 Z" fill="none" stroke="#6d8298" stroke-width="2"/>
+    <!-- Propeller -->
+    <g transform="translate(14 124)">
+      <ellipse cx="0" cy="-26" rx="6" ry="24" fill="#dfe9f2" opacity=".85"/>
+      <ellipse cx="0" cy="26" rx="6" ry="24" fill="#dfe9f2" opacity=".85"/>
+      <circle cx="0" cy="0" r="7" fill="#2a3340"/>
+      <circle cx="0" cy="0" r="3" fill="#9fe9ff"/>
+    </g>
+    <!-- Funkeln -->
+    <g fill="#eafaff">
+      <circle cx="206" cy="104" r="4" opacity=".9"/>
+      <circle cx="196" cy="86" r="2.2" opacity=".7"/>
+      <circle cx="220" cy="122" r="2" opacity=".6"/>
+    </g>
+  </g>
+
+  <!-- Orbit-Ring um den Planeten -->
+  <ellipse cx="352" cy="300" rx="150" ry="46" fill="none" stroke="#00c2ff"
+           stroke-opacity=".35" stroke-width="4" transform="rotate(-18 352 300)"/>
+</svg>
