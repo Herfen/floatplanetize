@@ -1,21 +1,21 @@
 /*
- * Floatplane fuer Samsung Tizen TVs (TizenBrew "mods"-Modul)  v1.4.0
+ * Floatplane fuer Samsung Tizen TVs (TizenBrew "mods"-Modul)  v2.0.0
  *
- *  Kernproblem in v1.3: der Fokusrahmen war ein CSS-outline am Element und
- *  wurde von Floatplane-CSS (overflow:hidden, border-radius, outline:none)
- *  abgeschnitten, und getroffen wurde oft ein winziges inneres Element
- *  statt der Karte. Deshalb jetzt:
+ *  Leanback-Fassung. Was in v1.x schiefging: der Fokusrahmen war ein
+ *  CSS-outline/box-shadow AUSSEN am Element, und Floatplane-Karten haben
+ *  overflow:hidden + border-radius, dadurch wurde der Rahmen weggeschnitten
+ *  (nur noch ein paar dunkle Ecken links neben dem Thumb). Deshalb jetzt:
  *
- *  - Fokus wird als EIGENES Overlay-Rechteck gezeichnet (position:fixed,
- *    berechnet aus getBoundingClientRect), das unabhaengig von overflow,
- *    border-radius oder z-index des Zielelements immer sichtbar ist.
- *  - Zielsuche nimmt die Karte (klickbaren Vorfahren mit aehnlicher Flaeche)
- *    statt des inneren Bildes/Buttons.
- *  - Player-Flaeche ist ein eigenes synthetisches Ziel: grosser Poster- oder
- *    Video-Bereich im oberen Seitenbereich, OK startet die Wiedergabe.
- *  - Player-Leiste (Play/Pause, -10 s, +10 s, Vollbild, Qualitaet, Zurueck)
- *    oeffnet bei OK auf der Player-Flaeche und automatisch, sobald ein Video
- *    laeuft. Vollbild per CSS, Video wird dafuer an <body> gehaengt.
+ *  1. Fokusring als INSET box-shadow direkt am Element (wird nie
+ *     abgeschnitten) PLUS Overlay-Rechteck darueber.
+ *  2. Eigenes Leanback-CSS: Fokus skaliert die Karte leicht, Abdunkelung
+ *     (Vignette) ringsum, Titel-Banner unten mit dem Text des Elements.
+ *  3. Treffer = innerstes klickbares Element (Klick bubbelt hoch), Rahmen
+ *     auf der ganzen Karte.
+ *  4. Player-Flaeche (Video oder Poster-Kasten) ist eigenes Ziel mit orangem
+ *     Rahmen; OK startet die Wiedergabe, danach oeffnet OK die Leiste
+ *     (Play/Pause, -10 s, +10 s, Vollbild, Qualitaet, Zurueck).
+ *  5. Qualitaet: hoechste sichtbare Stufe einmal pro Video automatisch.
  *
  *  Ziel: Tizen-Chromium (Chrome 69+), daher ES5-Stil.
  */
@@ -23,53 +23,67 @@
   if (window.__floatplaneTizenLoaded) return;
   window.__floatplaneTizenLoaded = true;
 
+  var RING = 'fp-tv-ring';
   var FS_CLASS = 'fp-tv-fs';
-  var active = null;          // {el, isPlayer}
-  var activeRect = null;
+  var active = null;
+  var barVisible = false;
 
-  /* ---------- Styles ---------- */
+  /* ---------- CSS ---------- */
   var css = document.createElement('style');
   css.textContent =
     'html,body{overflow-y:auto!important;overflow-x:hidden!important;}' +
     'html::-webkit-scrollbar,body::-webkit-scrollbar{width:0!important;height:0!important;}' +
+    /* Fokusring innen: overflow:hidden kann ihn nicht abschneiden */
+    '.' + RING + '{box-shadow:inset 0 0 0 6px #00c2ff,inset 0 0 0 9px #001b26!important;' +
+    'outline:none!important;z-index:3;}' +
+    '.' + RING + '.card{transform:scale(1.04);transition:transform .12s;}' +
+    /* Leanback: abgedunkelter Rand um den Fokusbereich */
+    '#fp-tv-vig{position:fixed;inset:0;z-index:2147483500;pointer-events:none;' +
+    'box-shadow:inset 0 0 160px 40px rgba(0,0,0,.75);opacity:0;transition:opacity .2s;}' +
+    '#fp-tv-vig.on{opacity:1;}' +
     '#fp-tv-cursor{position:fixed;z-index:2147483600;pointer-events:none;' +
-    'border:6px solid #00c2ff;border-radius:10px;' +
-    'background:rgba(0,194,255,.14);' +
-    'box-shadow:0 0 0 3px #000,0 0 22px 6px rgba(0,194,255,.85);' +
-    'transition:top .06s linear,left .06s linear,width .06s linear,height .06s linear;}' +
-    '#fp-tv-cursor.player{border-color:#ff9500;background:rgba(255,149,0,.12);' +
+    'border:6px solid #00c2ff;border-radius:10px;background:rgba(0,194,255,.12);' +
+    'box-shadow:0 0 0 3px #000,0 0 22px 6px rgba(0,194,255,.85);}' +
+    '#fp-tv-cursor.player{border-color:#ff9500;background:rgba(255,149,0,.10);' +
     'box-shadow:0 0 0 3px #000,0 0 22px 6px rgba(255,149,0,.8);}' +
+    '#fp-tv-cursor.off{display:none;}' +
+    /* Titel-Banner unten (Leanback) */
+    '#fp-tv-cap{position:fixed;left:24px;right:24px;bottom:18px;z-index:2147483650;' +
+    'background:linear-gradient(90deg,rgba(0,0,0,.9),rgba(0,0,0,.55));color:#fff;' +
+    'font:600 26px/1.25 sans-serif;padding:12px 20px;border-left:8px solid #00c2ff;' +
+    'border-radius:6px;pointer-events:none;opacity:0;transition:opacity .18s;' +
+    'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+    '#fp-tv-cap.on{opacity:1;}' +
     'html.fp-tv-fson,html.fp-tv-fson body{background:#000!important;}' +
-    '.' + FS_CLASS +
-    '{position:fixed!important;top:0!important;left:0!important;' +
+    '.' + FS_CLASS + '{position:fixed!important;top:0!important;left:0!important;' +
     'width:100vw!important;height:100vh!important;max-width:none!important;' +
     'z-index:2147483000!important;object-fit:contain!important;background:#000!important;}' +
-    '#fp-tv-hint{position:fixed;left:16px;bottom:16px;z-index:2147483647;' +
-    'background:rgba(0,0,0,.8);color:#fff;font:14px/1.4 sans-serif;' +
-    'padding:6px 10px;border-radius:6px;pointer-events:none;transition:opacity .4s;opacity:1;}' +
     '#fp-tv-toast{position:fixed;left:50%;top:8%;transform:translateX(-50%);' +
     'z-index:2147483647;background:rgba(0,0,0,.85);color:#fff;font:22px/1.3 sans-serif;' +
     'padding:10px 22px;border-radius:10px;pointer-events:none;opacity:0;transition:opacity .25s;}' +
     '#fp-tv-toast.on{opacity:1;}' +
     '#fp-tv-bar{position:fixed;left:0;right:0;bottom:0;z-index:2147483646;' +
     'display:flex;gap:10px;justify-content:center;align-items:center;' +
-    'padding:14px 10px;background:rgba(0,0,0,.82);font:20px/1 sans-serif;color:#fff;' +
+    'padding:16px 10px;background:rgba(0,0,0,.86);font:20px/1 sans-serif;color:#fff;' +
     'transition:opacity .2s;}' +
     '#fp-tv-bar.off{opacity:0;pointer-events:none;height:0;padding:0;overflow:hidden;}' +
-    '.fp-tv-btn{background:#222;border:2px solid #444;border-radius:10px;color:#fff;' +
-    'font:20px/1 sans-serif;padding:12px 18px;white-space:nowrap;}' +
-    '.fp-tv-btn.sel{border-color:#00c2ff;background:#004a66;box-shadow:0 0 14px rgba(0,194,255,.8);}';
+    '.fp-tv-btn{background:#222;border:3px solid #444;border-radius:12px;color:#fff;' +
+    'font:22px/1 sans-serif;padding:14px 22px;white-space:nowrap;}' +
+    '.fp-tv-btn.sel{border-color:#00c2ff;background:#004a66;box-shadow:0 0 16px rgba(0,194,255,.9);}';
   (document.head || document.documentElement).appendChild(css);
 
   var cursorEl = document.createElement('div');
   cursorEl.id = 'fp-tv-cursor';
+  cursorEl.className = 'off';
   document.documentElement.appendChild(cursorEl);
 
-  var hint = document.createElement('div');
-  hint.id = 'fp-tv-hint';
-  hint.textContent = 'OK = Klick / Video  ·  Zurueck = zurueck';
-  document.documentElement.appendChild(hint);
-  setTimeout(function () { hint.style.opacity = '0'; }, 6000);
+  var vig = document.createElement('div');
+  vig.id = 'fp-tv-vig';
+  document.documentElement.appendChild(vig);
+
+  var cap = document.createElement('div');
+  cap.id = 'fp-tv-cap';
+  document.documentElement.appendChild(cap);
 
   var toast = document.createElement('div');
   toast.id = 'fp-tv-toast';
@@ -82,15 +96,11 @@
     toastTimer = setTimeout(function () { toast.className = ''; }, 2000);
   }
 
-  /* ---------- Basis-Helfer ---------- */
-  function rectOf(el) { return el.getBoundingClientRect(); }
-
+  /* ---------- Helfer ---------- */
   function isVisible(el) {
     if (!el || !el.getBoundingClientRect) return false;
-    if (el.tagName !== 'VIDEO' && el !== document.body && el.offsetParent === null) {
-      var st0 = window.getComputedStyle(el);
-      if (st0.position !== 'fixed') return false;
-    }
+    if (el.tagName !== 'VIDEO' && el.offsetParent === null &&
+      window.getComputedStyle(el).position !== 'fixed') return false;
     var r = el.getBoundingClientRect();
     if (r.width < 4 || r.height < 4) return false;
     var st = window.getComputedStyle(el);
@@ -102,13 +112,12 @@
     if (!el || el.nodeType !== 1) return false;
     var tag = el.tagName;
     if (tag === 'A' || tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' ||
-      tag === 'TEXTAREA' || tag === 'SUMMARY') return true;
-    if (el.getAttribute('role') === 'button' || el.getAttribute('role') === 'link' ||
-      el.getAttribute('role') === 'tab' || el.getAttribute('role') === 'menuitem') return true;
+      tag === 'TEXTAREA' || tag === 'SUMMARY' || tag === 'LABEL') return true;
+    var role = el.getAttribute('role');
+    if (role === 'button' || role === 'link' || role === 'tab' || role === 'menuitem') return true;
     if (el.hasAttribute('onclick')) return true;
-    if (el.tabIndex >= 0 && el.hasAttribute('tabindex')) return true;
-    var st = window.getComputedStyle(el);
-    if (st.cursor === 'pointer') return true;
+    if (el.hasAttribute('tabindex') && el.tabIndex >= 0) return true;
+    try { if (window.getComputedStyle(el).cursor === 'pointer') return true; } catch (e) {}
     return false;
   }
 
@@ -132,15 +141,12 @@
     return best;
   }
 
-  /* ---------- Player-Flaeche (Poster/Video) ---------- */
   function playerRegion() {
     var v = bigVideo();
     if (v) {
       var r = v.getBoundingClientRect();
-      // etwas groesser als das Video: Rahmen/Controls liegen oft drumherum
       return { left: r.left, top: r.top, width: r.width, height: r.height, video: v };
     }
-    // Poster-Kasten: grosses Element im oberen Seitenbereich mit Bild/Play-Symbol
     var best = null, bestArea = 0;
     var cands = document.querySelectorAll('div,section,article,figure,picture,img');
     for (var i = 0; i < cands.length; i++) {
@@ -151,8 +157,7 @@
       if (rr.top > window.innerHeight * 0.5 || rr.bottom < 60) continue;
       var st = window.getComputedStyle(el);
       if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') continue;
-      var hasImg = el.tagName === 'IMG' || !!el.querySelector('img,video,picture');
-      if (!hasImg) continue;
+      if (el.tagName !== 'IMG' && !el.querySelector('img,video,picture')) continue;
       var a = rr.width * rr.height;
       if (a > bestArea) { bestArea = a; best = el; }
     }
@@ -163,22 +168,21 @@
     return null;
   }
 
-  /* ---------- Zielsuche ---------- */
+  /* ---------- Ziele sammeln ---------- */
   var cache = [], cacheDirty = true, cacheTime = 0;
-  var CAND_SEL = 'a[href],button,input:not([type="hidden"]),select,textarea,' +
-    '[role="button"],[role="link"],[role="tab"],[role="menuitem"],[tabindex],[onclick],summary';
+  var SEL = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,' +
+    '[role="button"],[role="link"],[role="tab"],[role="menuitem"],[tabindex],[onclick]';
 
-  function climbToCard(el) {
-    // Winzige innere Elemente nach oben zur eigentlichen Karte schieben
-    var cur = el, guard = 0;
-    while (cur && cur.parentNode && guard++ < 8) {
+  function climbToCard(hit) {
+    var cur = hit, guard = 0;
+    while (cur && cur.parentNode && guard++ < 10) {
       var p = cur.parentNode;
       if (!p || p === document.body || p === document.documentElement) break;
       if (!isClickable(p)) break;
       var rc = cur.getBoundingClientRect(), rp = p.getBoundingClientRect();
-      if (rp.width > window.innerWidth * 0.92) break;
+      if (rp.width > window.innerWidth * 0.9) break;
       var areaC = rc.width * rc.height, areaP = rp.width * rp.height;
-      if (areaP <= areaC || areaP > areaC * 6) break;
+      if (areaP <= areaC || areaP > areaC * 4) break;
       cur = p;
     }
     return cur;
@@ -186,60 +190,64 @@
 
   function collect() {
     var now = Date.now();
-    if (!cacheDirty && (now - cacheTime) < 300) return cache;
+    if (!cacheDirty && (now - cacheTime) < 250) return cache;
     cacheTime = now; cacheDirty = false;
 
-    var raw = Array.prototype.slice.call(document.querySelectorAll(CAND_SEL));
+    var hits = Array.prototype.slice.call(document.querySelectorAll(SEL));
 
-    // Elemente mit cursor:pointer ohne Semantik (Karten/Thumbs)
-    var all = document.querySelectorAll('div,li,article,figure,section,span,p,h1,h2,h3');
+    // Alles mit cursor:pointer ohne Semantik (Karten, Thumbs, Poster)
+    var all = document.querySelectorAll('div,li,article,figure,section,span,p,h1,h2,h3,img');
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
       var rr = el.getBoundingClientRect();
       if (rr.width < 30 || rr.height < 30) continue;
-      if (rr.bottom < -120 || rr.top > window.innerHeight + 120) continue;
-      var st = window.getComputedStyle(el);
+      if (rr.bottom < -150 || rr.top > window.innerHeight + 150) continue;
+      var st;
+      try { st = window.getComputedStyle(el); } catch (e) { continue; }
       if (st.cursor !== 'pointer') continue;
       if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') continue;
-      raw.push(el);
+      hits.push(el);
     }
 
-    var seen = [];
-    var targets = [];
-    for (var j = 0; j < raw.length; j++) {
-      var n = raw[j];
-      if (!n || n.nodeType !== 1) continue;
-      if (seen.indexOf(n) !== -1) continue;
-      seen.push(n);
-      if (n.id && /^fp-tv-/.test(n.id)) continue;
-      if (!isVisible(n)) continue;
-      if (n.tagName === 'VIDEO') continue; // Video steckt in der Player-Flaeche
-      if (n.disabled) continue;
-      if (window.getComputedStyle(n).pointerEvents === 'none') continue;
-      var card = climbToCard(n);
-      if (seen.indexOf(card) === -1) seen.push(card);
-      if (targets.indexOf(card) === -1) targets.push(card);
+    var seenHit = [], targets = [];
+    for (var j = 0; j < hits.length; j++) {
+      var h = hits[j];
+      if (!h || h.nodeType !== 1) continue;
+      if (seenHit.indexOf(h) !== -1) continue;
+      seenHit.push(h);
+      if (h.id && /^fp-tv-/.test(h.id)) continue;
+      if (!isVisible(h)) continue;
+      if (h.tagName === 'VIDEO') continue;
+      if (h.disabled) continue;
+      try { if (window.getComputedStyle(h).pointerEvents === 'none') continue; } catch (e2) {}
+      var card = climbToCard(h);
+      targets.push({ hit: h, card: card, isPlayer: false });
     }
 
-    // Verschachtelte Ziele: aeusseres mit fast gleicher Flaeche gewinnt
+    // Ziele mit fast gleicher Flaeche zusammenfassen (aeusseres gewinnt)
     var out = [];
     for (var k = 0; k < targets.length; k++) {
-      var a = targets[k];
-      var ra = a.getBoundingClientRect();
-      var drop = false;
+      var t = targets[k];
+      var ra = t.card.getBoundingClientRect();
+      var dup = false;
       for (var m = 0; m < targets.length; m++) {
         if (m === k) continue;
-        var b = targets[m];
-        if (b === a || !b.contains(a)) continue;
-        var rb = b.getBoundingClientRect();
-        if (rb.width * rb.height <= ra.width * ra.height * 1.15) { drop = true; break; }
+        var u = targets[m];
+        if (u.card === t.card) {
+          // gleiche Karte: nimm den innersten Treffer
+          if (u.hit !== t.hit && t.hit.contains(u.hit)) { dup = true; break; }
+          continue;
+        }
+        if (u.card.contains(t.card)) {
+          var rb = u.card.getBoundingClientRect();
+          if (rb.width * rb.height <= ra.width * ra.height * 1.15) { dup = true; break; }
+        }
       }
-      if (!drop) out.push({ el: a, isPlayer: false });
+      if (!dup) out.push(t);
     }
 
-    // Player-Flaeche als eigenes Ziel ganz vorn
     var pr = playerRegion();
-    if (pr) out.unshift({ el: null, isPlayer: true, region: pr });
+    if (pr) out.unshift({ hit: null, card: null, isPlayer: true, region: pr });
 
     cache = out;
     return out;
@@ -252,34 +260,68 @@
     if (t.isPlayer) {
       var pr = playerRegion();
       if (!pr) return null;
-      return { left: pr.left, top: pr.top, right: pr.left + pr.width, bottom: pr.top + pr.height, width: pr.width, height: pr.height, cx: pr.left + pr.width / 2, cy: pr.top + pr.height / 2 };
+      return {
+        left: pr.left, top: pr.top, right: pr.left + pr.width, bottom: pr.top + pr.height,
+        width: pr.width, height: pr.height,
+        cx: pr.left + pr.width / 2, cy: pr.top + pr.height / 2
+      };
     }
-    var r = t.el.getBoundingClientRect();
-    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+    var r = t.card.getBoundingClientRect();
+    return {
+      left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+      width: r.width, height: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2
+    };
   }
 
-  /* ---------- Overlay zeichnen ---------- */
+  /* ---------- Darstellung ---------- */
+  function clearRing() {
+    if (active && active.card && active.card.classList) active.card.classList.remove(RING, 'card');
+  }
+
   function drawCursor() {
-    if (barAlive()) { cursorEl.style.display = 'none'; return; }
+    if (barVisible) { cursorEl.className = 'off'; vig.className = ''; cap.className = ''; return; }
     var r = active ? targetRect(active) : null;
-    if (!r || r.width < 4) { cursorEl.style.display = 'none'; return; }
-    cursorEl.style.display = '';
+    if (!r || r.width < 4) { cursorEl.className = 'off'; vig.className = ''; cap.className = ''; return; }
     cursorEl.className = active.isPlayer ? 'player' : '';
     cursorEl.style.left = Math.max(0, r.left) + 'px';
     cursorEl.style.top = Math.max(0, r.top) + 'px';
     cursorEl.style.width = Math.max(0, Math.min(r.width, window.innerWidth)) + 'px';
     cursorEl.style.height = Math.max(0, Math.min(r.height, window.innerHeight)) + 'px';
-  }
-
-  function setActive(t) {
-    active = t;
-    drawCursor();
-    if (t && t.el) {
-      try { t.el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); }
-      catch (e) { try { t.el.scrollIntoView(true); } catch (e2) {} }
+    vig.className = 'on';
+    if (active.isPlayer) {
+      cap.textContent = 'Video';
+      cap.className = 'on';
+      cap.style.borderLeftColor = '#ff9500';
+    } else {
+      var txt = (active.card.innerText || active.card.getAttribute('aria-label') ||
+        active.card.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+      if (txt && txt.length > 2) {
+        cap.textContent = txt.slice(0, 90);
+        cap.className = 'on';
+        cap.style.borderLeftColor = '#00c2ff';
+      } else { cap.className = ''; }
     }
   }
 
+  function setActive(t) {
+    clearRing();
+    active = t;
+    if (t && t.card && t.card.classList) {
+      t.card.classList.add(RING);
+      try {
+        var tag = t.card.tagName;
+        if (tag !== 'A' && tag !== 'BUTTON') t.card.classList.add('card');
+      } catch (e) {}
+      try { t.card.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); }
+      catch (e2) { try { t.card.scrollIntoView(true); } catch (e3) {} }
+    }
+    if (t && t.hit && t.hit !== t.card) {
+      try { t.hit.focus({ preventScroll: true }); } catch (e4) {}
+    }
+    drawCursor();
+  }
+
+  /* ---------- Navigation ---------- */
   function pickDirection(dir) {
     var all = collect();
     if (!all.length) return null;
@@ -348,21 +390,17 @@
 
   function startPlayer() {
     var v = bigVideo();
-    if (v) {
-      if (v.paused) { try { v.play(); } catch (e) {} }
-      return true;
-    }
-    // Poster: in die Mitte klicken
+    if (v && v.paused) { try { v.play(); } catch (e) {} return true; }
     var pr = playerRegion();
     if (!pr) return false;
     var cx = pr.left + pr.width / 2, cy = pr.top + pr.height / 2;
     var hit = document.elementFromPoint(cx, cy);
     var guard = 0;
-    while (hit && guard++ < 6) {
-      if (isClickable(hit)) { hit.click(); return true; }
+    while (hit && guard++ < 8) {
+      if (isClickable(hit)) { try { hit.click(); } catch (e1) {} return true; }
       hit = hit.parentNode;
     }
-    if (hit && hit.click) { hit.click(); return true; }
+    if (hit && hit.click) { try { hit.click(); } catch (e2) {} return true; }
     return false;
   }
 
@@ -371,7 +409,7 @@
 
   function enterFullscreen() {
     var v = bigVideo();
-    if (!v) return;
+    if (!v) { showToast('Kein Video'); return; }
     document.documentElement.classList.add('fp-tv-fson');
     if (v.parentNode && v.parentNode !== document.body) {
       fsSavedParent = v.parentNode;
@@ -475,7 +513,7 @@
   }
 
   /* ---------- Player-Leiste ---------- */
-  var bar, barButtons = [], barIdx = 0, barVisible = false, barTimer = null;
+  var bar, barButtons = [], barIdx = 0, barTimer = null;
 
   function buildBar() {
     if (bar) return;
@@ -520,7 +558,7 @@
     bar.className = '';
     drawCursor();
     if (barTimer) clearTimeout(barTimer);
-    barTimer = setTimeout(closeBar, 4500);
+    barTimer = setTimeout(closeBar, 5000);
   }
   function closeBar() {
     if (!bar) return;
@@ -568,15 +606,12 @@
     if (k === 13) {
       if (typing) return;
       if (active && active.isPlayer) {
-        if (videoPlaying()) { openBar(); }
-        else {
-          startPlayer();
-          setTimeout(function () { if (videoPlaying()) openBar(); }, 700);
-        }
+        if (videoPlaying()) openBar();
+        else { startPlayer(); setTimeout(function () { if (videoPlaying()) openBar(); }, 700); }
         e.preventDefault(); return;
       }
-      if (active && active.el) {
-        try { active.el.click(); } catch (e1) {}
+      if (active && active.hit) {
+        try { active.hit.click(); } catch (e1) {}
         e.preventDefault(); return;
       }
       e.preventDefault(); return;
@@ -603,11 +638,14 @@
     if (k === 40) { navigate('down'); e.preventDefault(); return; }
   }
 
-  /* ---------- Fokus/Puffer nachziehen ---------- */
+  /* ---------- Fokus nachziehen ---------- */
   function ensureFocus() {
     if (active) {
-      var r = targetRect(active);
-      if (r && r.width > 4 && r.bottom > 0 && r.top < window.innerHeight) return;
+      if (active.isPlayer) { if (playerRegion()) return; }
+      else if (document.contains(active.card)) {
+        var r = active.card.getBoundingClientRect();
+        if (r.width > 4 && r.bottom > 0 && r.top < window.innerHeight) return;
+      }
     }
     var all = collect();
     if (all.length) setActive(all[0]);
