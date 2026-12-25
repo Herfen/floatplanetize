@@ -1,7 +1,7 @@
 {
   "name": "floatplane-tizen",
   "appName": "Floatplane",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Floatplane auf Samsung Tizen TVs via TizenBrew: D-Pad-Navigation, OK-Klick, Zurueck-Taste, Media-Tasten. Login bleibt als Cookie auf der TV gespeichert.",
   "packageType": "mods",
   "websiteURL": "https://www.floatplane.com/",
@@ -12,9 +12,7 @@
     "MediaPause",
     "MediaStop",
     "MediaFastForward",
-    "MediaRewind",
-    "ColorF0Red",
-    "ColorF1Green"
+    "MediaRewind"
   ],
   "license": "MIT"
 }
