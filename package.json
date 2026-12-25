@@ -1,7 +1,7 @@
 {
   "name": "floatplane-tizen",
   "appName": "Floatplane",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Floatplane auf Samsung Tizen TVs via TizenBrew (Leanback: Fokusring, Vignette, Player-Leiste mit Vollbild und Qualitaet). In TizenBrew nur \"Herfen/floatplanetize\" eintippen, ohne gh/ davor.",
   "packageType": "mods",
   "websiteURL": "https://www.floatplane.com/",
