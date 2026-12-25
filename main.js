@@ -1,18 +1,17 @@
 /*
- * Floatplane fuer Samsung Tizen TVs (TizenBrew "mods"-Modul)  v1.1.0
+ * Floatplane fuer Samsung Tizen TVs (TizenBrew "mods"-Modul)  v1.2.0
  *
- *  - Sichtbarer Fokusrahmen + Beschriftung, damit man mit der Fernbedienung
- *    immer sieht, wo man gerade steht (auch fuer Elemente ohne tabindex).
- *  - Eigene Player-Leiste (laeuft nur, wenn ein Video laeuft): Play/Pause,
- *    -10s / +10s, Vollbild, Qualitaet, Zurueck. Leiste erscheint per OK oder
- *    Pfeil unten und verschwindet automatisch nach 4 s, liegt nie auf dem
- *    Videobild (dunkles Band am unteren Rand, Video bleibt sichtbar).
- *  - Vollbild: klickt den Vollbild-Knopf des Floatplane-Players, fallback
- *    requestFullscreen auf dem Video.
- *  - Qualitaet: sucht die Qualitaets-Optionen des Players (2160p/4K, 1440p,
- *    1080p ...) und waehlt die hoechste, sonst oeffnet es das Zahnrad und
- *    sucht erneut.
- *  - Fernbedienung ohne Farbtasten: nur D-Pad, OK, Zurueck, Media, Play/Pause.
+ *  - Sichtbarer Fokusrahmen fuer alle klickbaren Elemente, auch Karten/Thumbs
+ *    ohne tabindex (Erkennung ueber cursor:pointer).
+ *  - Beim Oeffnen einer Videoseite wird automatisch das grosse Video fokussiert.
+ *  - OK auf dem Video: Play/Pause und Steuerleiste oeffnen. Die Leiste kommt
+ *    auch automatisch, sobald ein grosses Video zu spielen beginnt (4 s, dann weg).
+ *  - Leiste: Play/Pause, -10 s, +10 s, Vollbild, Qualitaet, Zurueck.
+ *  - Vollbild per CSS (position:fixed, volle Flaeche, z-index ueber allem),
+ *    damit die eigene Leiste im Vollbild sichtbar bleibt. Zurueck beendet es.
+ *  - Qualitaet: sucht sichtbare Qualitaets-Optionen (2160p/4K, 1440p, 1080p ...)
+ *    und waehlt die hoechste; versucht es einmal pro Video automatisch.
+ *  - Nur D-Pad, OK, Zurueck und Media-Tasten (Fernbedienung ohne Farbtasten).
  *
  * Ziel: Tizen-Chromium (Chrome 69+), daher ES5-Stil.
  */
@@ -20,11 +19,8 @@
   if (window.__floatplaneTizenLoaded) return;
   window.__floatplaneTizenLoaded = true;
 
-  var FOCUSABLE =
-    'a[href], button, input:not([type="hidden"]), select, textarea, ' +
-    '[role="button"], [role="link"], [role="tab"], [tabindex], ' +
-    '[onclick], summary, [aria-label], [title]';
   var FOCUS_CLASS = 'fp-tv-focus';
+  var FS_CLASS = 'fp-tv-fs';
   var active = null;
 
   /* ---------- Styles ---------- */
@@ -34,8 +30,12 @@
     'html::-webkit-scrollbar,body::-webkit-scrollbar{width:0!important;height:0!important;}' +
     '.' + FOCUS_CLASS +
     '{outline:6px solid #00c2ff!important;outline-offset:4px!important;' +
-    'border-radius:6px!important;box-shadow:0 0 0 3px #000,0 0 18px 4px rgba(0,194,255,.8)!important' +
-    ';transform:scale(1.02)!important;transition:transform .08s;}' +
+    'border-radius:6px!important;box-shadow:0 0 0 3px #000,0 0 18px 4px rgba(0,194,255,.8)!important}' +
+    '.' + FS_CLASS +
+    '{position:fixed!important;top:0!important;left:0!important;' +
+    'width:100vw!important;height:100vh!important;max-width:none!important;' +
+    'z-index:2147483000!important;object-fit:contain!important;' +
+    'background:#000!important;}' +
     '#fp-tv-hint{position:fixed;left:16px;bottom:16px;z-index:2147483647;' +
     'background:rgba(0,0,0,.8);color:#fff;font:14px/1.4 sans-serif;' +
     'padding:6px 10px;border-radius:6px;pointer-events:none;' +
@@ -58,7 +58,7 @@
 
   var hint = document.createElement('div');
   hint.id = 'fp-tv-hint';
-  hint.textContent = 'OK = Klick  ·  Zurueck = Seite zurueck  ·  Video: OK = Leiste';
+  hint.textContent = 'OK = Klick / Video-Steuerung  ·  Zurueck = zurueck';
   document.documentElement.appendChild(hint);
   setTimeout(function () { hint.style.opacity = '0'; }, 6000);
 
@@ -73,10 +73,10 @@
     toastTimer = setTimeout(function () { toast.className = ''; }, 2000);
   }
 
-  /* ---------- Sichtbarkeit / Fokus ---------- */
+  /* ---------- Sichtbarkeit ---------- */
   function isVisible(el) {
     if (!el) return false;
-    if (el.offsetParent === null && el.tagName !== 'VIDEO') return false;
+    if (el.tagName !== 'VIDEO' && el.offsetParent === null) return false;
     var r = el.getBoundingClientRect();
     if (r.width < 4 || r.height < 4) return false;
     var st = window.getComputedStyle(el);
@@ -84,34 +84,94 @@
     return true;
   }
 
-  function isClickable(el) {
-    if (!el || !el.tagName) return false;
-    if (el.disabled) return false;
-    var st = window.getComputedStyle(el);
-    if (st.pointerEvents === 'none') return false;
-    return st.cursor === 'pointer' || el.tagName === 'A' || el.tagName === 'BUTTON' ||
-      el.tagName === 'INPUT' || el.getAttribute('role') === 'button' ||
-      el.hasAttribute('onclick') || el.hasAttribute('tabindex');
+  function isBigVideoEl(el) {
+    if (!el || el.tagName !== 'VIDEO') return false;
+    if (!isVisible(el)) return false;
+    var r = el.getBoundingClientRect();
+    return r.width >= window.innerWidth * 0.4 && r.height >= window.innerHeight * 0.2;
   }
 
-  function focusables() {
-    var raw = Array.prototype.slice.call(document.querySelectorAll(FOCUSABLE));
-    var out = [];
-    for (var i = 0; i < raw.length; i++) {
-      var el = raw[i];
-      if (!isVisible(el)) continue;
-      if (el.id === 'fp-tv-bar' || el.id === 'fp-tv-toast' || el.id === 'fp-tv-hint') continue;
-      if (isClickable(el)) out.push(el);
+  function bigVideo() {
+    var vids = Array.prototype.slice.call(document.querySelectorAll('video'));
+    var best = null, bestArea = 0;
+    for (var i = 0; i < vids.length; i++) {
+      if (!isBigVideoEl(vids[i])) continue;
+      var r = vids[i].getBoundingClientRect();
+      var area = r.width * r.height;
+      if (area > bestArea) { bestArea = area; best = vids[i]; }
     }
+    return best;
+  }
+
+  /* ---------- Fokussierbare Elemente ---------- */
+  var cache = [], cacheDirty = true, cacheTime = 0;
+
+  function collect() {
+    var now = Date.now();
+    if (!cacheDirty && (now - cacheTime) < 350) return cache;
+    cacheTime = now; cacheDirty = false;
+
+    var sel = 'a[href],button,input,select,textarea,video,' +
+      '[role="button"],[role="link"],[role="tab"],[tabindex],[onclick],summary,' +
+      '[aria-label],[title]';
+    var nodes = Array.prototype.slice.call(document.querySelectorAll(sel));
+
+    // Karten / Thumbs ohne tabindex: cursor:pointer mit Bild drin
+    var all = document.querySelectorAll('div,li,article,figure,section,span');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.children.length > 8) continue;
+      var r = el.getBoundingClientRect();
+      if (r.width < 60 || r.height < 40) continue;
+      if (r.width > 1400 || r.height > 900) continue;
+      if (r.bottom < -200 || r.top > window.innerHeight + 200) continue;
+      var st = window.getComputedStyle(el);
+      if (st.cursor !== 'pointer') continue;
+      if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') continue;
+      if (!el.querySelector('img,video') && st.backgroundImage === 'none') continue;
+      nodes.push(el);
+    }
+
+    var out = [], seen = [];
+    for (var j = 0; j < nodes.length; j++) {
+      var n = nodes[j];
+      if (seen.indexOf(n) !== -1) continue;
+      seen.push(n);
+      if (!isVisible(n)) continue;
+      if (n.id && /^fp-tv-/.test(n.id)) continue;
+      if (n.tagName === 'VIDEO') { if (!isBigVideoEl(n)) continue; }
+      else if (n.disabled) continue;
+      else {
+        var s2 = window.getComputedStyle(n);
+        if (s2.pointerEvents === 'none') continue;
+        // nur "kleinste" klickbare Schicht: verschachtelte Treffer verwerfen
+        var skip = false;
+        var p = n.parentNode;
+        while (p && p !== document.body) {
+          if (seen.indexOf(p) !== -1 && p.tagName !== 'VIDEO' &&
+            (p.tagName === 'A' || p.tagName === 'BUTTON' || p.getAttribute('role') === 'button')) {
+            skip = true; break;
+          }
+          p = p.parentNode;
+        }
+        if (skip) continue;
+      }
+      out.push(n);
+    }
+    cache = out;
     return out;
   }
+
+  function markDirty() { cacheDirty = true; }
+
+  function focusables() { return collect(); }
 
   function setActive(el) {
     if (active && active.classList) active.classList.remove(FOCUS_CLASS);
     active = el;
     if (!el) return;
     if (el.classList) el.classList.add(FOCUS_CLASS);
-    if (el.tabIndex < 0 && el.tagName !== 'VIDEO') {
+    if (el.tagName !== 'VIDEO' && el.tabIndex < 0) {
       try { el.setAttribute('tabindex', '-1'); } catch (e) {}
     }
     try { el.focus({ preventScroll: true }); }
@@ -164,20 +224,16 @@
   }
 
   /* ---------- Video ---------- */
-  function currentVideo() {
-    var vids = Array.prototype.slice.call(document.querySelectorAll('video'));
-    for (var i = 0; i < vids.length; i++) {
-      if (!vids[i].paused || vids[i].currentTime > 0) return vids[i];
-    }
-    return vids.length ? vids[0] : null;
-  }
+  function currentVideo() { return bigVideo(); }
+
   function videoPlaying() {
     var v = currentVideo();
-    if (!v) return false;
-    return !v.paused && !v.ended && v.readyState > 2;
+    return !!(v && !v.paused && !v.ended && v.readyState > 1);
   }
+
   function isFullscreen() {
-    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    return !!(document.fullscreenElement || document.webkitFullscreenElement ||
+      (currentVideo() && currentVideo().classList.contains(FS_CLASS)));
   }
 
   function togglePlay() {
@@ -190,58 +246,48 @@
     var v = currentVideo();
     if (!v) return;
     var d = v.duration;
-    v.currentTime = Math.max(0, Math.min(isFinite(d) ? d : v.currentTime + delta, v.currentTime + delta));
-    showToast(delta > 0 ? '+10 s' : '−10 s');
+    var t = v.currentTime + delta;
+    if (isFinite(d)) t = Math.min(d, t);
+    v.currentTime = Math.max(0, t);
+    showToast(delta > 0 ? '+10 s' : '-10 s');
   }
 
-  /* ---------- Vollbild ---------- */
-  function findSiteButton(re) {
-    var els = Array.prototype.slice.call(document.querySelectorAll('button,[role="button"],[aria-label],[title]'));
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i];
-      var s = (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') +
-        ' ' + (el.innerText || '');
-      if (re.test(s) && isVisible(el)) return el;
-    }
-    return null;
+  /* ---------- Vollbild per CSS ---------- */
+  function enterFullscreen() {
+    var v = currentVideo();
+    if (!v) return;
+    v.setAttribute('data-fp-tv-style', v.getAttribute('style') || '');
+    v.classList.add(FS_CLASS);
+    showToast('Vollbild');
   }
-
-  function toggleFullscreen() {
-    if (isFullscreen()) {
-      try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
-      showToast('Vollbild aus');
-      return;
-    }
-    var btn = findSiteButton(/full ?screen|fullscreen|vollbild/i);
-    if (btn) {
-      btn.click();
-      showToast('Vollbild');
-      return;
-    }
+  function exitFullscreen() {
     var v = currentVideo();
     if (v) {
-      var el = v.parentElement || v;
-      var req = el.requestFullscreen || el.webkitRequestFullscreen;
-      if (req) { try { req.call(el); showToast('Vollbild'); return; } catch (e) {} }
+      v.classList.remove(FS_CLASS);
+      var old = v.getAttribute('data-fp-tv-style') || '';
+      if (old) v.setAttribute('style', old); else v.removeAttribute('style');
+      v.removeAttribute('data-fp-tv-style');
     }
-    if (document.documentElement.requestFullscreen) {
-      document.documentElement.requestFullscreen();
-      showToast('Vollbild');
+    if (document.fullscreenElement && document.exitFullscreen) {
+      try { document.exitFullscreen(); } catch (e) {}
     }
+    showToast('Vollbild aus');
+  }
+  function toggleFullscreen() {
+    if (isFullscreen()) exitFullscreen(); else enterFullscreen();
   }
 
   /* ---------- Qualitaet ---------- */
   function findQualityLabels() {
-    var re = /^\s*(2160p?|4k|1440p?|1080p?|720p?|480p?|360p?|auto|quelle|source)\s*$/i;
+    var re = /^\s*(2160p?|4k|1440p?|1080p?|720p?|480p?|360p?|auto)\s*$/i;
     var out = [];
     var all = document.querySelectorAll('button,[role="button"],[role="menuitem"],li,div,span');
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
+      if (el.children.length > 0) continue;
       if (!isVisible(el)) continue;
       var t = (el.innerText || '').trim();
       if (t.length > 14 || !re.test(t)) continue;
-      // nur kleinste passende Elemente (kein Container mit Untertexten)
-      if (el.children.length > 0) continue;
       out.push({ el: el, label: t });
     }
     return out;
@@ -251,40 +297,67 @@
     var m = label.toLowerCase().match(/(\d{3,4})/);
     if (m) return Number(m[1]);
     if (/4k/.test(label)) return 2160;
-    if (/auto|quelle|source/.test(label)) return 1;
+    if (/auto/.test(label)) return 1;
     return 0;
   }
 
-  function applyBestQuality() {
+  function pickHighestQuality(silent) {
     var items = findQualityLabels().sort(function (a, b) {
       return qualityRank(b.label) - qualityRank(a.label);
     });
     if (items.length) {
       items[0].el.click();
       showToast('Qualitaet: ' + items[0].label);
-      return;
+      return true;
     }
-    var gear = findSiteButton(/quality|qualitaet|qualit|settings|einstellungen|resolution|zahnrad/i);
-    if (gear) {
-      gear.click();
-      showToast('Qualitaet ...');
-      setTimeout(function () {
-        var items2 = findQualityLabels().sort(function (a, b) {
-          return qualityRank(b.label) - qualityRank(a.label);
-        });
-        if (items2.length) {
-          items2[0].el.click();
-          showToast('Qualitaet: ' + items2[0].label);
-        } else {
-          showToast('Keine Qualitaets-Optionen gefunden');
+    return false;
+  }
+
+  function findGearButton() {
+    var els = Array.prototype.slice.call(document.querySelectorAll('button,[role="button"],[aria-label],[title]'));
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      var s = (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') +
+        ' ' + (el.innerText || '');
+      if (/qualit|quality|resolution|aufloesung|auflösung/i.test(s) && isVisible(el)) return el;
+    }
+    return null;
+  }
+
+  var qualityTriedFor = '';
+  function tryAutoQuality() {
+    var v = currentVideo();
+    if (!v) return;
+    var key = (v.currentSrc || '') + '|' + (v.src || '');
+    if (key === qualityTriedFor) return;
+    qualityTriedFor = key;
+    setTimeout(function () {
+      if (!pickHighestQuality(true)) {
+        var gear = findGearButton();
+        if (gear) {
+          gear.click();
+          setTimeout(function () { pickHighestQuality(true); }, 800);
         }
-      }, 900);
-    } else {
-      showToast('Kein Qualitaets-Menue gefunden');
+      }
+    }, 1500);
+  }
+
+  function cycleQuality() {
+    if (!pickHighestQuality(false)) {
+      var gear = findGearButton();
+      if (gear) {
+        gear.click();
+        showToast('Qualitaet ...');
+        setTimeout(function () {
+          if (!pickHighestQuality(false)) showToast('Keine Qualitaets-Optionen gefunden');
+        }, 900);
+      } else {
+        showToast('Kein Qualitaets-Menue gefunden');
+      }
     }
   }
 
-  /* ---------- Eigene Player-Leiste ---------- */
+  /* ---------- Player-Leiste ---------- */
   var bar, barButtons = [], barIdx = 0, barVisible = false, barTimer = null;
 
   function buildBar() {
@@ -293,12 +366,12 @@
     bar.id = 'fp-tv-bar';
     bar.className = 'off';
     var defs = [
-      { t: '⏯ Play/Pause', f: togglePlay },
-      { t: '−10 s', f: function () { seek(-10); } },
+      { t: 'Play/Pause', f: togglePlay },
+      { t: '-10 s', f: function () { seek(-10); } },
       { t: '+10 s', f: function () { seek(10); } },
-      { t: '⛶ Vollbild', f: toggleFullscreen },
-      { t: 'Qualitaet', f: applyBestQuality },
-      { t: '↩ Zurueck', f: function () { closeBar(); } }
+      { t: 'Vollbild', f: toggleFullscreen },
+      { t: 'Qualitaet', f: cycleQuality },
+      { t: 'Zurueck', f: function () { closeBar(); } }
     ];
     for (var i = 0; i < defs.length; i++) {
       var b = document.createElement('button');
@@ -307,22 +380,21 @@
       (function (idx) {
         b.addEventListener('click', function (ev) {
           ev.preventDefault(); ev.stopPropagation();
-          selectBar(idx, true);
+          barButtons[idx].f();
         });
       })(i);
       bar.appendChild(b);
       barButtons.push({ el: b, f: defs[i].f });
     }
     document.documentElement.appendChild(bar);
-    selectBar(0, false);
+    selectBar(0);
   }
 
-  function selectBar(idx, run) {
+  function selectBar(idx) {
     barIdx = (idx + barButtons.length) % barButtons.length;
     for (var i = 0; i < barButtons.length; i++) {
       barButtons[i].el.className = 'fp-tv-btn' + (i === barIdx ? ' sel' : '');
     }
-    if (run) barButtons[barIdx].f();
   }
 
   function openBar() {
@@ -330,7 +402,7 @@
     barVisible = true;
     bar.className = '';
     if (barTimer) clearTimeout(barTimer);
-    barTimer = setTimeout(closeBar, 4000);
+    barTimer = setTimeout(closeBar, 4500);
   }
   function closeBar() {
     if (!bar) return;
@@ -350,11 +422,10 @@
     var typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
     var k = e.keyCode;
 
-    // --- Leiste offen: nur Leiste steuern ---
     if (barAlive()) {
-      if (k === 37) { selectBar(barIdx - 1, false); e.preventDefault(); return; }
-      if (k === 39) { selectBar(barIdx + 1, false); e.preventDefault(); return; }
-      if (k === 13) { selectBar(barIdx, true); e.preventDefault(); return; }
+      if (k === 37) { selectBar(barIdx - 1); e.preventDefault(); return; }
+      if (k === 39) { selectBar(barIdx + 1); e.preventDefault(); return; }
+      if (k === 13) { barButtons[barIdx].f(); e.preventDefault(); return; }
       if (k === KEY_BACK || k === 38 || k === 40) { closeBar(); e.preventDefault(); return; }
       if (k === KEY_PLAY || k === KEY_PLAYPAUSE || k === KEY_PAUSE) { togglePlay(); e.preventDefault(); return; }
       if (k === KEY_FF) { seek(10); e.preventDefault(); return; }
@@ -362,71 +433,92 @@
       return;
     }
 
-    // --- Video laeuft: D-Pad = Player, OK/Unten = Leiste ---
-    if (videoPlaying() || isFullscreen()) {
-      if (k === 40 || k === 13 || k === 38 || k === KEY_PLAY || k === KEY_PLAYPAUSE) {
-        if (k === 13 || k === 40) openBar(); else togglePlay();
+    if (k === KEY_PLAY || k === KEY_PLAYPAUSE) { togglePlay(); e.preventDefault(); return; }
+    if (k === KEY_PAUSE) {
+      var vp = currentVideo(); if (vp) vp.pause();
+      e.preventDefault(); return;
+    }
+    if (k === KEY_FF) { seek(10); e.preventDefault(); return; }
+    if (k === KEY_RW) { seek(-10); e.preventDefault(); return; }
+
+    if (k === KEY_BACK) {
+      if (typing) { t.blur(); e.preventDefault(); return; }
+      if (isFullscreen()) { exitFullscreen(); e.preventDefault(); return; }
+      if (window.history.length > 1) window.history.back();
+      else { try { tizen.application.getCurrentApplication().exit(); } catch (ex) {} }
+      e.preventDefault(); return;
+    }
+
+    if (k === 13) {
+      if (typing) return;
+      if (active && active.tagName === 'VIDEO') {
+        var v = active;
+        if (v.paused) { v.play(); setTimeout(openBar, 250); }
+        else openBar();
         e.preventDefault(); return;
       }
-      if (k === 37) { seek(-10); e.preventDefault(); return; }
-      if (k === 39) { seek(10); e.preventDefault(); return; }
-      if (k === KEY_RW) { seek(-10); e.preventDefault(); return; }
-      if (k === KEY_FF) { seek(10); e.preventDefault(); return; }
-      if (k === KEY_PAUSE) { var vp = currentVideo(); if (vp) vp.pause(); e.preventDefault(); return; }
-      if (k === KEY_BACK) {
-        if (isFullscreen()) { toggleFullscreen(); }
-        else { window.history.back(); }
-        e.preventDefault(); return;
+      if (active) {
+        if (typeof active.click === 'function') active.click();
+        else active.focus();
+        e.preventDefault();
       }
       return;
     }
 
-    // --- Normale Seitennavigation ---
-    switch (k) {
-      case 37: if (typing) return; navigate('left'); e.preventDefault(); break;
-      case 39: if (typing) return; navigate('right'); e.preventDefault(); break;
-      case 38: if (typing) return; navigate('up'); e.preventDefault(); break;
-      case 40: if (typing) return; navigate('down'); e.preventDefault(); break;
-      case 13:
-        if (typing) return;
-        if (active) {
-          if (active.tagName === 'VIDEO') togglePlay();
-          else if (typeof active.click === 'function') active.click();
-          else active.focus();
-          e.preventDefault();
-        }
-        break;
-      case KEY_BACK:
-        if (typing) t.blur();
-        else if (window.history.length > 1) window.history.back();
-        else { try { tizen.application.getCurrentApplication().exit(); } catch (ex) {} }
-        e.preventDefault();
-        break;
-      case KEY_PLAY: case KEY_PLAYPAUSE: togglePlay(); e.preventDefault(); break;
-      case KEY_PAUSE:
-        var vp2 = currentVideo(); if (vp2) vp2.pause(); e.preventDefault(); break;
-      case KEY_FF: seek(10); e.preventDefault(); break;
-      case KEY_RW: seek(-10); e.preventDefault(); break;
-      default: break;
+    // Pfeile
+    if (typing) return;
+
+    if (isFullscreen() && (k === 40 || k === 38)) { openBar(); e.preventDefault(); return; }
+
+    if (videoPlaying() && active && active.tagName === 'VIDEO') {
+      if (k === 40 || k === 38) { openBar(); e.preventDefault(); return; }
+      if (k === 37) { seek(-10); e.preventDefault(); return; }
+      if (k === 39) { seek(10); e.preventDefault(); return; }
     }
+
+    if (k === 37) { navigate('left'); e.preventDefault(); return; }
+    if (k === 39) { navigate('right'); e.preventDefault(); return; }
+    if (k === 38) { navigate('up'); e.preventDefault(); return; }
+    if (k === 40) { navigate('down'); e.preventDefault(); return; }
   }
 
   /* ---------- Fokus nachziehen ---------- */
   function ensureFocus() {
-    if (videoPlaying() || isFullscreen()) return;
-    if (!active || !document.contains(active) || !isVisible(active)) {
-      var all = focusables();
-      if (all.length) setActive(all[0]);
-    }
+    if (videoPlaying() && isFullscreen()) return;
+    if (active && document.contains(active) && isVisible(active)) return;
+    var bv = bigVideo();
+    if (bv) { setActive(bv); return; }
+    var all = focusables();
+    if (all.length) setActive(all[0]);
   }
 
   document.addEventListener('keydown', onKey, true);
 
-  var mo = new MutationObserver(function () { if (!active) ensureFocus(); });
+  // Sobald ein grosses Video startet: Leiste zeigen, Qualitaet versuchen
+  document.addEventListener('play', function (ev) {
+    var t = ev.target;
+    if (!t || t.tagName !== 'VIDEO') return;
+    if (!isBigVideoEl(t)) return;
+    if (!active || active !== t) setActive(t);
+    tryAutoQuality();
+    if (!barAlive()) setTimeout(function () { if (videoPlaying()) openBar(); }, 400);
+  }, true);
+
+  // DOM-Aenderungen: Fokusliste neu sammeln, ggf. Video fokussieren
+  var mo = new MutationObserver(function () {
+    markDirty();
+    if (!active || !document.contains(active)) ensureFocus();
+  });
   mo.observe(document.documentElement, { childList: true, subtree: true });
-  setTimeout(ensureFocus, 1500);
-  setTimeout(ensureFocus, 4000);
-  setTimeout(ensureFocus, 8000);
+
+  window.addEventListener('scroll', markDirty, true);
+
+  var ticks = 0;
+  var iv = setInterval(function () {
+    ticks++;
+    ensureFocus();
+    if (ticks > 60) clearInterval(iv); // nach ~30 s nur noch bei Mutationen
+  }, 500);
 
   document.addEventListener('focusin', function (ev) {
     var el = ev.target;
