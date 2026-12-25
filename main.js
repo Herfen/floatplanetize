@@ -103,6 +103,10 @@
       window.getComputedStyle(el).position !== 'fixed') return false;
     var r = el.getBoundingClientRect();
     if (r.width < 4 || r.height < 4) return false;
+    // Floatplane baut seine Sidebar doppelt in den DOM (eine Kopie liegt bei
+    // x=-241 ausserhalb des Viewports). Solche Elemente duerfen kein Ziel sein.
+    if (r.right <= 0 || r.bottom <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) return false;
+    if (el.getAttribute('aria-hidden') === 'true') return false;
     var st = window.getComputedStyle(el);
     if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') return false;
     return true;
