@@ -30,3 +30,7 @@ Repo öffentlich auf GitHub liegen.
 - `package.json` — TizenBrew-Modulmetadaten (`packageType: mods`, `websiteURL`, `main`, `keys`)
 - `main.js` — injiziertes User-Script (Navigation, Tastenbelegung, Player-Leiste)
 - `logo.svg` — Logo: Fantasie-Wasserflugzeug, das einen Planeten erschafft
+
+## Disclaimer
+I'm not a programmer. I'm a kindergarten teacher. This tiny little project was
+developed mainly by the AI tool of Proton AG called Lumo.
